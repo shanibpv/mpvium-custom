@@ -34,9 +34,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -103,7 +105,10 @@ import app.aryan447.mpvium.domain.streaming.StreamingArtworkStore
 import app.aryan447.mpvium.domain.streaming.StreamingMetadataRepository
 import app.aryan447.mpvium.preferences.AppearancePreferences
 import app.aryan447.mpvium.repository.intro.IntroSkipRepository
+import app.aryan447.mpvium.domain.streaming.model.CastMember
 import app.aryan447.mpvium.domain.streaming.model.LocalMovie
+import app.aryan447.mpvium.domain.streaming.model.MovieReview
+import app.aryan447.mpvium.ui.theme.spacing
 import app.aryan447.mpvium.presentation.Screen
 import app.aryan447.mpvium.repository.wyzie.WyzieTmdbResult
 import app.aryan447.mpvium.ui.browser.dialogs.DeleteConfirmationDialog
@@ -180,7 +185,11 @@ data class MovieDetailScreen(
           movie = metadataRepository.applyCachedMovie(found)
           isLoading = false
 
-          val enriched = metadataRepository.enrichMovie(found, forceRefresh = reloadKey > 0)
+          val enriched = metadataRepository.enrichMovie(
+            found,
+            forceRefresh = reloadKey > 0,
+            includeExtendedDetails = true,
+          )
           movie = enriched
         } else {
           isLoading = false
@@ -199,7 +208,11 @@ data class MovieDetailScreen(
         val found = detected.movies.find { it.video.id == videoId }
           ?: detected.movies.find { it.title.equals(movieTitle, ignoreCase = true) }
           ?: return@launch
-        val enriched = metadataRepository.enrichMovie(found, forceRefresh = false)
+        val enriched = metadataRepository.enrichMovie(
+          found,
+          forceRefresh = false,
+          includeExtendedDetails = true,
+        )
         withContext(Dispatchers.Main) {
           movie = enriched
         }
@@ -521,6 +534,31 @@ data class MovieDetailScreen(
                     )
                   }
                 }
+
+                currentMovie.rating?.takeIf { it > 0f }?.let { rating ->
+                  Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(8.dp),
+                  ) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(14.dp),
+                      )
+                      Spacer(modifier = Modifier.width(4.dp))
+                      Text(
+                        text = String.format(java.util.Locale.US, "%.1f", rating),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                      )
+                    }
+                  }
+                }
               }
 
               if (showDetailPoster) {
@@ -614,6 +652,16 @@ data class MovieDetailScreen(
                   text = "Play Movie",
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
+              }
+
+              if (currentMovie.cast.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(MaterialTheme.spacing.large))
+                MovieCastSection(cast = currentMovie.cast)
+              }
+
+              if (currentMovie.reviews.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(MaterialTheme.spacing.large))
+                MovieReviewsSection(reviews = currentMovie.reviews)
               }
             }
           }
@@ -772,6 +820,7 @@ data class MovieDetailScreen(
                                 selectedTarget,
                                 forceRefresh = true,
                                 preferred = option,
+                                includeExtendedDetails = true,
                               )
                             }
                             movie = enriched
@@ -915,6 +964,171 @@ private fun MatchOptionRow(
           },
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun MovieCastSection(cast: List<CastMember>) {
+  Column(modifier = Modifier.fillMaxWidth()) {
+    Text(
+      text = stringResource(R.string.movie_detail_cast_title),
+      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+      color = MaterialTheme.colorScheme.onBackground,
+    )
+    Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
+    LazyRow(
+      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+    ) {
+      items(cast) { member ->
+        Column(
+          modifier = Modifier.width(88.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Box(
+            modifier = Modifier
+              .size(72.dp)
+              .clip(CircleShape)
+              .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (!member.profileUrl.isNullOrBlank()) {
+              StreamingImage(
+                url = member.profileUrl,
+                isSeries = false,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Filled.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp),
+              )
+            }
+          }
+          Spacer(modifier = Modifier.height(MaterialTheme.spacing.smaller))
+          Text(
+            text = member.name,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+          member.character?.takeIf { it.isNotBlank() }?.let { role ->
+            Text(
+              text = role,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MovieReviewsSection(reviews: List<MovieReview>) {
+  Column(
+    modifier = Modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+  ) {
+    Text(
+      text = stringResource(R.string.movie_detail_reviews_title),
+      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+      color = MaterialTheme.colorScheme.onBackground,
+    )
+    reviews.forEach { review ->
+      MovieReviewCard(review = review)
+    }
+  }
+}
+
+@Composable
+private fun MovieReviewCard(review: MovieReview) {
+  var isExpanded by remember { mutableStateOf(false) }
+  Surface(
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = RoundedCornerShape(16.dp),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(MaterialTheme.spacing.medium),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = review.author,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          review.createdAt?.takeIf { it.isNotBlank() }?.let { date ->
+            Text(
+              text = date,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        review.rating?.takeIf { it > 0f }?.let { score ->
+          Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = RoundedCornerShape(8.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Star,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(12.dp),
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = String.format(java.util.Locale.US, "%.1f", score),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
+            }
+          }
+        }
+      }
+      Spacer(modifier = Modifier.height(MaterialTheme.spacing.smaller))
+      Text(
+        text = review.content,
+        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = if (isExpanded) Int.MAX_VALUE else 4,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.animateContentSize(),
+      )
+      if (review.content.length > 180) {
+        Text(
+          text = stringResource(
+            if (isExpanded) R.string.movie_detail_show_less else R.string.movie_detail_read_more,
+          ),
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier
+            .clickable { isExpanded = !isExpanded }
+            .padding(top = 6.dp),
         )
       }
     }

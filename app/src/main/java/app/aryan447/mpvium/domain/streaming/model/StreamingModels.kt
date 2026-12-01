@@ -2,6 +2,7 @@ package app.aryan447.mpvium.domain.streaming.model
 
 import androidx.compose.runtime.Immutable
 import app.aryan447.mpvium.domain.media.model.Video
+import kotlinx.serialization.Serializable
 
 /**
  * Represents a local TV series detected on device storage.
@@ -51,6 +52,23 @@ data class LocalEpisode(
   val displayTitle: String get() = episodeTitle?.takeIf { it.isNotBlank() } ?: "Episode $episodeNumber"
 }
 
+@Immutable
+@Serializable
+data class CastMember(
+  val name: String,
+  val character: String? = null,
+  val profileUrl: String? = null,
+)
+
+@Immutable
+@Serializable
+data class MovieReview(
+  val author: String,
+  val content: String,
+  val rating: Float? = null,
+  val createdAt: String? = null,
+)
+
 /**
  * Represents a standalone movie detected on device storage.
  */
@@ -64,6 +82,8 @@ data class LocalMovie(
   val rating: Float? = null,
   val overview: String? = null,
   val genres: List<String> = emptyList(),
+  val cast: List<CastMember> = emptyList(),
+  val reviews: List<MovieReview> = emptyList(),
   val tmdbId: Int? = null,
   val playbackPositionMs: Long = 0L,
   val isWatched: Boolean = false,

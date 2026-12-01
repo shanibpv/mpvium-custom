@@ -151,15 +151,26 @@ private fun SeriesPosterCard(
             .align(Alignment.TopEnd)
             .padding(6.dp),
         ) {
-          Text(
-            text = String.format(java.util.Locale.US, "%.1f", series.rating),
-            style = MaterialTheme.typography.labelSmall.copy(
-              fontWeight = FontWeight.Medium,
-              fontSize = 10.sp,
-            ),
-            color = Color.White,
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-          )
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Star,
+              contentDescription = null,
+              tint = Color(0xFFF5C518),
+              modifier = Modifier.size(10.dp),
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+              text = String.format(java.util.Locale.US, "%.1f", series.rating),
+              style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 10.sp,
+              ),
+              color = Color.White,
+            )
+          }
         }
       }
 

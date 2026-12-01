@@ -14,6 +14,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -112,6 +118,28 @@ data class WyzieSeasonDetails(
     val episodes: List<WyzieEpisode> = emptyList()
 )
 
+data class WyzieCastMember(
+    val name: String,
+    val character: String? = null,
+    val profilePath: String? = null
+)
+
+data class WyzieReview(
+    val author: String,
+    val content: String,
+    val rating: Float? = null,
+    val createdAt: String? = null
+)
+
+data class WyzieMovieDetails(
+    val overview: String? = null,
+    val genres: List<String> = emptyList(),
+    val rating: Float? = null,
+    val imdbId: String? = null,
+    val cast: List<WyzieCastMember> = emptyList(),
+    val reviews: List<WyzieReview> = emptyList()
+)
+
 // Stremio / Cinemeta models (keyless)
 @Serializable
 private data class CinemetaSearchResponse(
@@ -151,6 +179,8 @@ private data class CinemetaMeta(
     val description: String? = null,
     val genres: List<String> = emptyList(),
     val runtime: String? = null,
+    val imdbRating: String? = null,
+    val cast: List<String> = emptyList(),
     val videos: List<CinemetaVideo> = emptyList()
 )
 
@@ -913,13 +943,145 @@ class WyzieSearchRepository(
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@withContext null
                 val body = response.body?.string() ?: return@withContext null
-                val jsonElement = json.decodeFromString<kotlinx.serialization.json.JsonObject>(body)
+                val jsonElement = json.decodeFromString<JsonObject>(body)
                 val element = jsonElement["vote_average"] ?: jsonElement["rating"]
-                val primitive = element as? kotlinx.serialization.json.JsonPrimitive
+                val primitive = element as? JsonPrimitive
                 primitive?.content?.toFloatOrNull()?.takeIf { it > 0f }
             }
         } catch (e: Exception) {
             null
+        }
+    }
+
+    suspend fun getMovieDetails(id: Int, imdbId: String? = null): WyzieMovieDetails? = withContext(Dispatchers.IO) {
+        val wyzieKey = preferences.wyzieApiKey.get().trim()
+        val keyParam = if (wyzieKey.isNotBlank()) "&key=${URLEncoder.encode(wyzieKey, "UTF-8")}" else ""
+        val suffixOnly = if (wyzieKey.isNotBlank()) "?key=${URLEncoder.encode(wyzieKey, "UTF-8")}" else ""
+
+        var overview: String? = null
+        var genres: List<String> = emptyList()
+        var rating: Float? = null
+        var resolvedImdbId: String? = imdbId
+        var cast: List<WyzieCastMember> = emptyList()
+        var reviews: List<WyzieReview> = emptyList()
+
+        // 1. Primary: TMDb via Wyzie proxy (with credits & reviews appended)
+        runCatching {
+            val url = "$wyzieBase/api/tmdb/movie/$id?append_to_response=credits,reviews$keyParam"
+            val request = Request.Builder().url(url).build()
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string() ?: return@use
+                    val obj = json.decodeFromString<JsonObject>(body)
+                    overview = (obj["overview"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                    rating = ((obj["vote_average"] ?: obj["rating"]) as? JsonPrimitive)?.floatOrNull?.takeIf { it > 0f }
+                    resolvedImdbId = (obj["imdb_id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: resolvedImdbId
+                    genres = obj["genres"]?.jsonArray?.mapNotNull { g ->
+                        (g.jsonObject["name"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                    } ?: emptyList()
+
+                    obj["credits"]?.let { creditsEl ->
+                        cast = parseTmdbCast(creditsEl.jsonObject)
+                    }
+                    obj["reviews"]?.let { reviewsEl ->
+                        reviews = parseTmdbReviews(reviewsEl.jsonObject)
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback endpoints if Wyzie proxy stripped append_to_response
+        if (cast.isEmpty()) {
+            runCatching {
+                val url = "$wyzieBase/api/tmdb/movie/$id/credits$suffixOnly"
+                val request = Request.Builder().url(url).build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val body = response.body?.string() ?: return@use
+                        cast = parseTmdbCast(json.decodeFromString<JsonObject>(body))
+                    }
+                }
+            }
+        }
+
+        if (reviews.isEmpty()) {
+            runCatching {
+                val url = "$wyzieBase/api/tmdb/movie/$id/reviews$suffixOnly"
+                val request = Request.Builder().url(url).build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val body = response.body?.string() ?: return@use
+                        reviews = parseTmdbReviews(json.decodeFromString<JsonObject>(body))
+                    }
+                }
+            }
+        }
+
+        // 3. Fallback: Cinemeta (keyless IMDb-backed metadata) for missing fields
+        if (overview.isNullOrBlank() || genres.isEmpty() || cast.isEmpty() || rating == null) {
+            val targetTt = resolvedImdbId ?: findTtIdForNumericId(id, "movie")
+            if (!targetTt.isNullOrBlank()) {
+                runCatching {
+                    val url = "$cinemetaBase/meta/movie/$targetTt.json"
+                    val request = Request.Builder().url(url).build()
+                    client.newCall(request).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val body = resp.body?.string() ?: return@use
+                            val meta = json.decodeFromString<CinemetaMetaResponse>(body).meta ?: return@use
+                            if (overview.isNullOrBlank()) overview = meta.description?.takeIf { it.isNotBlank() }
+                            if (genres.isEmpty()) genres = meta.genres.filter { it.isNotBlank() }
+                            if (rating == null) rating = meta.imdbRating?.toFloatOrNull()?.takeIf { it > 0f }
+                            if (cast.isEmpty() && meta.cast.isNotEmpty()) {
+                                cast = meta.cast.take(15).map { WyzieCastMember(name = it) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (overview == null && genres.isEmpty() && rating == null && cast.isEmpty() && reviews.isEmpty()) {
+            null
+        } else {
+            WyzieMovieDetails(
+                overview = overview,
+                genres = genres,
+                rating = rating,
+                imdbId = resolvedImdbId,
+                cast = cast,
+                reviews = reviews
+            )
+        }
+    }
+
+    private fun parseTmdbCast(creditsObj: JsonObject): List<WyzieCastMember> {
+        val castArray = creditsObj["cast"]?.jsonArray ?: return emptyList()
+        return castArray.take(15).mapNotNull { item ->
+            val memberObj = item.jsonObject
+            val name = (memberObj["name"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val character = (memberObj["character"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            val profilePath = (memberObj["profile_path"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?.let { path ->
+                    if (path.startsWith("http", ignoreCase = true)) path
+                    else "https://image.tmdb.org/t/p/w185/${path.removePrefix("/")}"
+                }
+            WyzieCastMember(name = name, character = character, profilePath = profilePath)
+        }
+    }
+
+    private fun parseTmdbReviews(reviewsObj: JsonObject): List<WyzieReview> {
+        val resultsArray = reviewsObj["results"]?.jsonArray ?: return emptyList()
+        return resultsArray.take(10).mapNotNull { item ->
+            val revObj = item.jsonObject
+            val author = (revObj["author"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: "Anonymous"
+            val content = (revObj["content"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val authorDetails = revObj["author_details"] as? JsonObject
+            val rating = (authorDetails?.get("rating") as? JsonPrimitive)?.floatOrNull?.takeIf { it > 0f }
+            val createdAt = (revObj["created_at"] as? JsonPrimitive)?.contentOrNull?.take(10)
+            WyzieReview(author = author, content = content, rating = rating, createdAt = createdAt)
         }
     }
 

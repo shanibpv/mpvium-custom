@@ -953,4 +953,8 @@
   <string name="discourse_chapters_subtitle">%1$d chapters in this part</string>
   <string name="chapters_per_part_action">View chapters</string>
   <string name="no_chapters_found">No embedded chapters found for this part</string>
+  <string name="movie_detail_cast_title">Cast</string>
+  <string name="movie_detail_reviews_title">Reviews</string>
+  <string name="movie_detail_read_more">Read more</string>
+  <string name="movie_detail_show_less">Show less</string>
 </resources>
