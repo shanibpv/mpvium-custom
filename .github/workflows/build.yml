@@ -54,7 +54,6 @@ jobs:
         run: ./gradlew assembleStandardRelease bundleStandardRelease --parallel -x lintVitalStandardRelease -PciDebugSigning -PbundleBuild -PciFastBuild
 
       - name: Sign release APKs with custom keystore (if configured)
-        if: ${{ secrets.SIGNING_KEYSTORE != '' && secrets.SIGNING_KEY_ALIAS != '' && secrets.SIGNING_STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
         env:
           SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -62,6 +61,10 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -e
+          if [ -z "$SIGNING_KEYSTORE" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Custom signing secrets not configured; keeping cached debug signature."
+            exit 0
+          fi
           trap 'rm -f release.keystore' EXIT
           printf '%s' "$SIGNING_KEYSTORE" | tr -d '\r\n ' | base64 -d > release.keystore
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
