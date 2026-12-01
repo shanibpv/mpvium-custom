@@ -36,6 +36,12 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Cache CI debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ci-debug-keystore-v1
+
       - name: Build standard release APKs and bundle
         # Single Gradle invocation: one daemon + one configuration phase
         # instead of paying JVM startup/configure costs twice.
@@ -46,6 +52,37 @@ jobs:
         # (release.yml) are unaffected and still build all ABIs minified.
         # lintVital is skipped for speed; re-add if release lint gate needed.
         run: ./gradlew assembleStandardRelease bundleStandardRelease --parallel -x lintVitalStandardRelease -PciDebugSigning -PbundleBuild -PciFastBuild
+
+      - name: Sign release APKs with custom keystore (if configured)
+        if: ${{ secrets.SIGNING_KEYSTORE != '' && secrets.SIGNING_KEY_ALIAS != '' && secrets.SIGNING_STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          trap 'rm -f release.keystore' EXIT
+          printf '%s' "$SIGNING_KEYSTORE" | tr -d '\r\n ' | base64 -d > release.keystore
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner not found under $ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          out_dir="app/build/outputs/apk/standard/release"
+          for apk in "$out_dir"/*.apk; do
+            [ -f "$apk" ] || continue
+            signed_tmp="${apk}.signed"
+            "$APKSIGNER" sign \
+              --ks release.keystore \
+              --ks-key-alias "$SIGNING_KEY_ALIAS" \
+              --ks-pass "pass:$SIGNING_STORE_PASSWORD" \
+              --key-pass "pass:$KEY_PASSWORD" \
+              --out "$signed_tmp" \
+              "$apk"
+            "$APKSIGNER" verify "$signed_tmp"
+            mv "$signed_tmp" "$apk"
+          done
 
       - name: Upload release bundle
         uses: actions/upload-artifact@v7
