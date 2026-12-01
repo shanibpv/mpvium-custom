@@ -68,7 +68,7 @@ jobs:
           mkdir -p preview
           for abi in universal arm64-v8a; do
             src="app/build/outputs/apk/standard/release/app-standard-${abi}-release.apk"
-            dest="preview/mpvium-preview-${abi}.apk"
+            dest="preview/mpvium-${abi}.apk"
             if [ -f "$src" ]; then
               cp "$src" "$dest"
               sha=$(sha256sum "$dest" | awk '{ print $1 }')
@@ -94,8 +94,8 @@ jobs:
             | Universal | ${{ env.apk_universal_sha256 }} |
             | arm64-v8a | ${{ env.apk_arm64_v8a_sha256 }} |
           files: |
-            preview/mpvium-preview-universal.apk
-            preview/mpvium-preview-arm64-v8a.apk
+            preview/mpvium-universal.apk
+            preview/mpvium-arm64-v8a.apk
           draft: false
           prerelease: true
         env:
