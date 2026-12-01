@@ -58,7 +58,6 @@ import app.aryan447.mpvium.ui.utils.LocalIsTv
 import app.aryan447.mpvium.ui.utils.rememberTvTextFieldState
 import app.aryan447.mpvium.ui.utils.tvTextFieldControl
 import androidx.compose.material.icons.outlined.Gesture
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
@@ -438,14 +437,6 @@ private fun rememberDashboardSections(isTv: Boolean = LocalIsTv.current): List<D
             screen = AdvancedPreferencesScreen,
             container = { scheme.tertiaryContainer },
             content = { scheme.onTertiaryContainer },
-          ),
-          DashboardEntry(
-            icon = Icons.Outlined.Info,
-            titleRes = R.string.pref_about_title,
-            summaryRes = R.string.pref_about_summary,
-            screen = AboutScreen,
-            container = { scheme.surfaceContainerHighest },
-            content = { scheme.onSurface },
           ),
         ),
       ),

@@ -889,16 +889,6 @@ object SearchablePreferences {
                 category = "Advanced",
                 screen = CustomButtonsScreen,
             ))
-
-            // About
-            add(SearchablePreference(
-                key = "about.general",
-                titleRes = R.string.pref_about_title,
-                summaryRes = R.string.pref_about_summary,
-                keywords = listOf("about", "version", "licenses", "acknowledgments", "info", "app"),
-                category = "About",
-                screen = AboutScreen,
-            ))
         }
     }
 

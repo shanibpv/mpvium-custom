@@ -82,27 +82,7 @@ class UpdateManager(
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun checkForUpdate(forceShow: Boolean = false): Release? {
-        // Return null immediately if update feature is disabled (F-Droid flavor)
-        if (!BuildConfig.ENABLE_UPDATE_FEATURE) {
-            return null
-        }
-
-        val release = getLatestRelease("https://api.github.com/repos/aryan447/mpvium/releases/latest")
-        val currentVersion = BuildConfig.VERSION_NAME.replace("-dev", "")
-        val remoteVersion = release.tagName.removePrefix("v")
-        val prefs = context.getSharedPreferences("mpvium_prefs", Context.MODE_PRIVATE)
-        val ignoredVersion = prefs.getString("ignored_version", null)
-
-        // If this version was ignored, don't show it unless forced (manual check)
-        if (!forceShow && ignoredVersion == remoteVersion) {
-            return null
-        }
-
-        return if (isNewerVersion(remoteVersion, currentVersion)) {
-            release
-        } else {
-            null
-        }
+        return null
     }
 
     fun ignoreVersion(version: String) {
@@ -268,29 +248,11 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     val isDownloading: StateFlow<Boolean> = _isDownloading.asStateFlow()
 
     private val prefs = application.getSharedPreferences("mpvium_prefs", Context.MODE_PRIVATE)
-    private val _isAutoUpdateEnabled = MutableStateFlow(
-        if (BuildConfig.ENABLE_UPDATE_FEATURE) prefs.getBoolean("auto_update", true) else false
-    )
+    private val _isAutoUpdateEnabled = MutableStateFlow(false)
     val isAutoUpdateEnabled: StateFlow<Boolean> = _isAutoUpdateEnabled.asStateFlow()
 
     fun toggleAutoUpdate(enabled: Boolean) {
-        // No-op if update feature is disabled
-        if (!BuildConfig.ENABLE_UPDATE_FEATURE) {
-            return
-        }
-
-        prefs.edit().putBoolean("auto_update", enabled).apply()
-        _isAutoUpdateEnabled.value = enabled
-        if (enabled) {
-            checkForUpdate(manual = false)
-        }
-    }
-
-    init {
-        // Only initialize auto-update if feature is enabled
-        if (BuildConfig.ENABLE_UPDATE_FEATURE && isAutoUpdateEnabled.value) {
-            checkForUpdate(manual = false)
-        }
+        _isAutoUpdateEnabled.value = false
     }
 
     sealed class UpdateState {
@@ -307,32 +269,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun checkForUpdate(manual: Boolean = false) {
-        // No-op if update feature is disabled
-        if (!BuildConfig.ENABLE_UPDATE_FEATURE) {
-            return
-        }
-
-        viewModelScope.launch {
-            _updateState.value = UpdateState.Loading
-            try {
-                val release = updateManager.checkForUpdate(forceShow = manual)
-                if (release != null) {
-                    val existingFile = updateManager.getApkFile(release)
-                     if (existingFile != null) {
-                         _updateState.value = UpdateState.ReadyToInstall(release)
-                     } else {
-                         _updateState.value = UpdateState.Available(release)
-                     }
-                } else {
-                    if (manual) _updateState.value = UpdateState.NoUpdate
-                    else _updateState.value = UpdateState.Idle
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                if (manual) _updateState.value = UpdateState.Error
-                else _updateState.value = UpdateState.Idle
-            }
-        }
+        _updateState.value = UpdateState.Idle
     }
 
     fun downloadUpdate(release: Release) {
