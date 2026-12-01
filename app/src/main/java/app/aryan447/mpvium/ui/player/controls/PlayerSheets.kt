@@ -61,9 +61,6 @@ fun PlayerSheets(
   chapter: Segment?,
   chapters: ImmutableList<Segment>,
   onSeekToChapter: (Int) -> Unit,
-  isFetchingChaptersDb: Boolean = false,
-  chaptersDbStatus: String? = null,
-  onFetchChaptersDb: (() -> Unit)? = null,
   // Decoders sheet
   decoder: Decoder,
   onUpdateDecoder: (Decoder) -> Unit,
@@ -257,14 +254,12 @@ fun PlayerSheets(
     }
 
     Sheets.Chapters -> {
+      if (chapter == null) return
       ChaptersSheet(
         chapters,
         currentChapter = chapter,
         onClick = { onSeekToChapter(chapters.indexOf(it)) },
-        onDismissRequest = onDismissRequest,
-        isFetchingChaptersDb = isFetchingChaptersDb,
-        chaptersDbStatus = chaptersDbStatus,
-        onFetchChaptersDb = onFetchChaptersDb,
+        onDismissRequest,
       )
     }
 

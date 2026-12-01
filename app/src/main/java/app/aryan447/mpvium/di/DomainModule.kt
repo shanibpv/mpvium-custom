@@ -8,7 +8,6 @@ import app.aryan447.mpvium.domain.streaming.LibraryIndexRepository
 import app.aryan447.mpvium.domain.streaming.SeriesDetector
 import app.aryan447.mpvium.domain.streaming.StreamingArtworkStore
 import app.aryan447.mpvium.domain.streaming.StreamingMetadataRepository
-import app.aryan447.mpvium.repository.chapters.ChaptersDbRepository
 import app.aryan447.mpvium.repository.explain.ExplainRepository
 import app.aryan447.mpvium.repository.intro.IntroSkipRepository
 import app.aryan447.mpvium.repository.subtitle.SubtitleProfileRepository
@@ -31,7 +30,6 @@ val domainModule = module {
     single { SubsourceProvider(get(), get(), get()) }
     single { WyzieSearchRepository(androidContext(), get(), get(), get(), get()) }
     single { IntroSkipRepository(androidContext(), get(), get(), get(), get()) }
-    single { ChaptersDbRepository(androidContext(), get(), get()) }
     single { ExplainRepository(get(), get()) }
     single { SeriesDetector(androidContext(), get()) }
     single { LibraryIndexRepository(androidContext(), get(), get(), get()) }
