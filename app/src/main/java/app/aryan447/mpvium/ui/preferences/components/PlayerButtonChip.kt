@@ -23,8 +23,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.style.TextOverflow
+import app.aryan447.mpvium.preferences.CustomScriptButton
 import app.aryan447.mpvium.preferences.PlayerButton
 import app.aryan447.mpvium.preferences.getPlayerButtonLabel
+import app.aryan447.mpvium.ui.player.controls.components.CustomButtonIcon
+import app.aryan447.mpvium.ui.player.controls.components.CustomButtonIconRegistry
 
 /**
  * A simple "Quick Settings" style chip for a player button.
@@ -121,6 +125,83 @@ fun PlayerButtonChip(
       Icon(
         imageVector = badgeIcon,
         contentDescription = null, // Decorative
+        tint = badgeColor,
+        modifier =
+          Modifier
+            .size(20.dp)
+            .align(Alignment.BottomEnd)
+            .background(MaterialTheme.colorScheme.surface, CircleShape),
+      )
+    }
+  }
+}
+
+@Composable
+fun CustomButtonChip(
+  customButton: CustomScriptButton,
+  enabled: Boolean,
+  onClick: (() -> Unit)? = null,
+  badgeIcon: ImageVector? = null,
+  badgeColor: Color? = null,
+) {
+  val hasIcon = CustomButtonIconRegistry.hasIcon(customButton)
+  val contentColor =
+    if (enabled) {
+      MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+      MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+    }
+
+  Box(
+    modifier = Modifier.padding(4.dp),
+  ) {
+    Card(
+      shape = MaterialTheme.shapes.medium,
+      elevation = CardDefaults.cardElevation(defaultElevation = if (enabled) 1.dp else 0.dp),
+      colors =
+        CardDefaults.cardColors(
+          containerColor =
+            if (enabled) {
+              MaterialTheme.colorScheme.surfaceVariant
+            } else {
+              MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            },
+          contentColor = contentColor,
+        ),
+      onClick = { onClick?.invoke() },
+      enabled = enabled && onClick != null,
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .defaultMinSize(minWidth = 56.dp, minHeight = 56.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (hasIcon) {
+          CustomButtonIcon(
+            iconType = customButton.iconType,
+            iconValue = customButton.iconValue,
+            contentDescription = customButton.title,
+            size = 24.dp,
+            tint = contentColor,
+          )
+        } else {
+          Text(
+            text = customButton.title,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+    }
+
+    if (badgeIcon != null && badgeColor != null) {
+      Icon(
+        imageVector = badgeIcon,
+        contentDescription = null,
         tint = badgeColor,
         modifier =
           Modifier

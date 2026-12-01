@@ -123,6 +123,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.aryan447.mpvium.preferences.AppearancePreferences
 import app.aryan447.mpvium.preferences.CustomScriptButton
+import app.aryan447.mpvium.preferences.LayoutControlItem
 import app.aryan447.mpvium.preferences.PlayerButton
 import app.aryan447.mpvium.preferences.SeekbarStyle
 import app.aryan447.mpvium.preferences.preference.collectAsState
@@ -194,6 +195,8 @@ fun ModernPlayerControls(
   bottomRightButtons: List<PlayerButton> = emptyList(),
   actionButtons: List<PlayerButton> = emptyList(),
   topLeftButtons: List<PlayerButton> = emptyList(),
+  actionItems: List<LayoutControlItem> = emptyList(),
+  topLeftItems: List<LayoutControlItem> = emptyList(),
   amoledMode: Boolean = false,
   showButtonsBackground: Boolean = false,
   showSystemStatusBar: Boolean = false,
@@ -234,6 +237,10 @@ fun ModernPlayerControls(
 
   val surfaceColor = if (amoledMode) Color(0xCC0A0B0E) else Color(0x9916181D)
   val borderStroke = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+  val customButtonById = remember(customButtons) { customButtons.associateBy { it.id } }
+  val hasPlacedCustomInModern = remember(actionItems, topLeftItems) {
+    actionItems.any { it is LayoutControlItem.Custom } || topLeftItems.any { it is LayoutControlItem.Custom }
+  }
 
   // Clean titles & title formatting for Modern player
   val cleanTitle = remember(mediaTitle, tmdbEpisodeTitle, showEpisodeHeader) {
@@ -264,10 +271,15 @@ fun ModernPlayerControls(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         // Top-left Glass Pill: [ Close (✕) | PiP | ... ]
-        val displayTopLeftButtons = if (topLeftButtons.isNotEmpty()) {
-          topLeftButtons
+        val displayTopLeftItems = if (topLeftItems.isNotEmpty()) {
+          topLeftItems
+        } else if (topLeftButtons.isNotEmpty()) {
+          topLeftButtons.map { LayoutControlItem.Builtin(it) }
         } else {
-          listOf(PlayerButton.BACK_ARROW, PlayerButton.PICTURE_IN_PICTURE)
+          listOf(
+            LayoutControlItem.Builtin(PlayerButton.BACK_ARROW),
+            LayoutControlItem.Builtin(PlayerButton.PICTURE_IN_PICTURE),
+          )
         }
         Surface(
           modifier = Modifier.height(42.dp),
@@ -280,58 +292,73 @@ fun ModernPlayerControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
           ) {
-            displayTopLeftButtons.forEach { button ->
-              when (button) {
-                PlayerButton.BACK_ARROW -> {
-                  ModernActionIconButton(
-                    icon = Icons.Default.Close,
-                    contentDescription = "Close",
-                    onClick = {
-                      resetControlsTimestamp()
-                      onBackPress()
-                    },
-                  )
+            displayTopLeftItems.forEach { item ->
+              when (item) {
+                is LayoutControlItem.Custom -> {
+                  val customBtn = customButtonById[item.id]
+                  if (customBtn != null) {
+                    ModernCustomActionButton(
+                      button = customBtn,
+                      onExecute = { cmd -> viewModel.executeCustomCommand(cmd) },
+                      resetControlsTimestamp = resetControlsTimestamp,
+                    )
+                  }
                 }
 
-                PlayerButton.PICTURE_IN_PICTURE -> {
-                  ModernActionIconButton(
-                    icon = Icons.Default.PictureInPictureAlt,
-                    contentDescription = "Picture in Picture",
-                    onClick = {
-                      resetControlsTimestamp()
-                      activity.enterPipModeHidingOverlay()
-                    },
-                  )
-                }
+                is LayoutControlItem.Builtin -> {
+                  when (val button = item.button) {
+                    PlayerButton.BACK_ARROW -> {
+                      ModernActionIconButton(
+                        icon = Icons.Default.Close,
+                        contentDescription = "Close",
+                        onClick = {
+                          resetControlsTimestamp()
+                          onBackPress()
+                        },
+                      )
+                    }
 
-                else -> {
-                  RenderPlayerButton(
-                    button = button,
-                    chapters = chapters,
-                    currentChapter = currentChapter,
-                    isPortrait = false,
-                    isSpeedNonOne = isSpeedNonOne,
-                    currentZoom = currentZoom,
-                    aspect = aspect,
-                    mediaTitle = null,
-                    hideBackground = true,
-                    decoder = decoder,
-                    playbackSpeed = playbackSpeed,
-                    onBackPress = onBackPress,
-                    onOpenSheet = { sheet ->
-                      haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                      resetControlsTimestamp()
-                      onOpenSheet(sheet)
-                    },
-                    onOpenPanel = { panel ->
-                      haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                      resetControlsTimestamp()
-                      onOpenPanel(panel)
-                    },
-                    viewModel = viewModel,
-                    activity = activity,
-                    buttonSize = 30.dp,
-                  )
+                    PlayerButton.PICTURE_IN_PICTURE -> {
+                      ModernActionIconButton(
+                        icon = Icons.Default.PictureInPictureAlt,
+                        contentDescription = "Picture in Picture",
+                        onClick = {
+                          resetControlsTimestamp()
+                          activity.enterPipModeHidingOverlay()
+                        },
+                      )
+                    }
+
+                    else -> {
+                      RenderPlayerButton(
+                        button = button,
+                        chapters = chapters,
+                        currentChapter = currentChapter,
+                        isPortrait = false,
+                        isSpeedNonOne = isSpeedNonOne,
+                        currentZoom = currentZoom,
+                        aspect = aspect,
+                        mediaTitle = null,
+                        hideBackground = true,
+                        decoder = decoder,
+                        playbackSpeed = playbackSpeed,
+                        onBackPress = onBackPress,
+                        onOpenSheet = { sheet ->
+                          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                          resetControlsTimestamp()
+                          onOpenSheet(sheet)
+                        },
+                        onOpenPanel = { panel ->
+                          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                          resetControlsTimestamp()
+                          onOpenPanel(panel)
+                        },
+                        viewModel = viewModel,
+                        activity = activity,
+                        buttonSize = 30.dp,
+                      )
+                    }
+                  }
                 }
               }
             }
@@ -545,7 +572,9 @@ fun ModernPlayerControls(
             currentZoom = currentZoom,
             aspect = aspect,
             decoder = decoder,
-            customButtons = customButtons,
+            customButtons = if (hasPlacedCustomInModern) emptyList() else customButtons,
+            actionItems = actionItems,
+            customButtonById = customButtonById,
           )
         }
 
@@ -1323,18 +1352,22 @@ fun ModernBottomActionsPill(
   aspect: VideoAspect = VideoAspect.Fit,
   decoder: app.aryan447.mpvium.ui.player.Decoder = app.aryan447.mpvium.ui.player.Decoder.SW,
   customButtons: List<CustomScriptButton> = emptyList(),
+  actionItems: List<LayoutControlItem> = emptyList(),
+  customButtonById: Map<String, CustomScriptButton> = emptyMap(),
   modifier: Modifier = Modifier,
 ) {
   val haptic = LocalHapticFeedback.current
 
-  val displayButtons = if (buttons.isNotEmpty()) {
-    buttons
+  val displayItems = if (actionItems.isNotEmpty()) {
+    actionItems
+  } else if (buttons.isNotEmpty()) {
+    buttons.map { LayoutControlItem.Builtin(it) }
   } else {
     listOf(
-      PlayerButton.SUBTITLES,
-      PlayerButton.AUDIO_TRACK,
-      PlayerButton.EXPLAIN,
-      PlayerButton.MORE_OPTIONS,
+      LayoutControlItem.Builtin(PlayerButton.SUBTITLES),
+      LayoutControlItem.Builtin(PlayerButton.AUDIO_TRACK),
+      LayoutControlItem.Builtin(PlayerButton.EXPLAIN),
+      LayoutControlItem.Builtin(PlayerButton.MORE_OPTIONS),
     )
   }
 
@@ -1344,7 +1377,9 @@ fun ModernBottomActionsPill(
     color = surfaceColor,
     border = borderStroke,
   ) {
-    val hasMoreButton = PlayerButton.MORE_OPTIONS in displayButtons
+    val hasMoreButton = displayItems.any {
+      it is LayoutControlItem.Builtin && it.button == PlayerButton.MORE_OPTIONS
+    }
     Row(
       modifier = Modifier
         .horizontalScroll(rememberScrollState())
@@ -1352,8 +1387,8 @@ fun ModernBottomActionsPill(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      displayButtons.forEach { button ->
-        if (button == PlayerButton.MORE_OPTIONS && customButtons.isNotEmpty() && viewModel != null) {
+      displayItems.forEach { item ->
+        if (item is LayoutControlItem.Builtin && item.button == PlayerButton.MORE_OPTIONS && customButtons.isNotEmpty() && viewModel != null) {
           customButtons.forEach { customButton ->
             ModernCustomActionButton(
               button = customButton,
@@ -1362,74 +1397,89 @@ fun ModernBottomActionsPill(
             )
           }
         }
-        when (button) {
-          PlayerButton.SUBTITLES -> {
-            ModernActionIconButton(
-              icon = Icons.Default.Subtitles,
-              contentDescription = "Subtitles",
-              onClick = onOpenSubtitles,
-            )
-          }
-
-          PlayerButton.AUDIO_TRACK -> {
-            ModernActionIconButton(
-              icon = Icons.Outlined.GraphicEq,
-              contentDescription = "Audio Tracks",
-              onClick = onOpenAudio,
-            )
-          }
-
-          PlayerButton.EXPLAIN -> {
-            ModernActionIconButton(
-              icon = Icons.Outlined.Translate,
-              contentDescription = "Explain",
-              onClick = onOpenExplain,
-            )
-          }
-
-          PlayerButton.MORE_OPTIONS -> {
-            ModernActionIconButton(
-              icon = Icons.Outlined.MoreVert,
-              contentDescription = "Menu and More Options",
-              onClick = onOpenMore,
-            )
-          }
-
-          else -> {
-            if (viewModel != null && activity != null) {
-              RenderPlayerButton(
-                button = button,
-                chapters = chapters,
-                currentChapter = currentChapter,
-                isPortrait = false,
-                isSpeedNonOne = isSpeedNonOne,
-                currentZoom = currentZoom,
-                aspect = aspect,
-                mediaTitle = null,
-                hideBackground = true,
-                decoder = decoder,
-                playbackSpeed = playbackSpeed,
-                onBackPress = {},
-                onOpenSheet = { sheet ->
-                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                  resetControlsTimestamp()
-                  onOpenSheet(sheet)
-                },
-                onOpenPanel = { panel ->
-                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                  resetControlsTimestamp()
-                  onOpenPanel(panel)
-                },
-                viewModel = viewModel,
-                activity = activity,
-                buttonSize = 30.dp,
+        when (item) {
+          is LayoutControlItem.Custom -> {
+            val customButton = customButtonById[item.id]
+            if (customButton != null && viewModel != null) {
+              ModernCustomActionButton(
+                button = customButton,
+                onExecute = { cmd -> viewModel.executeCustomCommand(cmd) },
+                resetControlsTimestamp = resetControlsTimestamp,
               )
-            } else {
-              ModernActionIconButton(
-                icon = button.icon,
-                contentDescription = button.name,
-                onClick = onOpenMore,
-              )
+            }
+          }
+
+          is LayoutControlItem.Builtin -> {
+            when (val button = item.button) {
+              PlayerButton.SUBTITLES -> {
+                ModernActionIconButton(
+                  icon = Icons.Default.Subtitles,
+                  contentDescription = "Subtitles",
+                  onClick = onOpenSubtitles,
+                )
+              }
+
+              PlayerButton.AUDIO_TRACK -> {
+                ModernActionIconButton(
+                  icon = Icons.Outlined.GraphicEq,
+                  contentDescription = "Audio Tracks",
+                  onClick = onOpenAudio,
+                )
+              }
+
+              PlayerButton.EXPLAIN -> {
+                ModernActionIconButton(
+                  icon = Icons.Outlined.Translate,
+                  contentDescription = "Explain",
+                  onClick = onOpenExplain,
+                )
+              }
+
+              PlayerButton.MORE_OPTIONS -> {
+                ModernActionIconButton(
+                  icon = Icons.Outlined.MoreVert,
+                  contentDescription = "Menu and More Options",
+                  onClick = onOpenMore,
+                )
+              }
+
+              else -> {
+                if (viewModel != null && activity != null) {
+                  RenderPlayerButton(
+                    button = button,
+                    chapters = chapters,
+                    currentChapter = currentChapter,
+                    isPortrait = false,
+                    isSpeedNonOne = isSpeedNonOne,
+                    currentZoom = currentZoom,
+                    aspect = aspect,
+                    mediaTitle = null,
+                    hideBackground = true,
+                    decoder = decoder,
+                    playbackSpeed = playbackSpeed,
+                    onBackPress = {},
+                    onOpenSheet = { sheet ->
+                      haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                      resetControlsTimestamp()
+                      onOpenSheet(sheet)
+                    },
+                    onOpenPanel = { panel ->
+                      haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                      resetControlsTimestamp()
+                      onOpenPanel(panel)
+                    },
+                    viewModel = viewModel,
+                    activity = activity,
+                    buttonSize = 30.dp,
+                  )
+                } else {
+                  ModernActionIconButton(
+                    icon = button.icon,
+                    contentDescription = button.name,
+                    onClick = onOpenMore,
+                  )
+                }
+              }
             }
           }
         }

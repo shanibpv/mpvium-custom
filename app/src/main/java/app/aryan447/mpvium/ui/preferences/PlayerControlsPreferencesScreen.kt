@@ -57,7 +57,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.aryan447.mpvium.ui.utils.LocalIsTv
 import app.aryan447.mpvium.R
+import app.aryan447.mpvium.preferences.AdvancedPreferences
 import app.aryan447.mpvium.preferences.AppearancePreferences
+import app.aryan447.mpvium.preferences.CustomScriptButton
+import app.aryan447.mpvium.preferences.LayoutControlItem
 import app.aryan447.mpvium.preferences.PlayerButton
 import app.aryan447.mpvium.preferences.PlayerLayout
 import app.aryan447.mpvium.presentation.components.ExpressiveChoiceRow
@@ -65,6 +68,7 @@ import app.aryan447.mpvium.preferences.PlayerPreferences
 import app.aryan447.mpvium.preferences.SeekbarStyle
 import app.aryan447.mpvium.preferences.preference.collectAsState
 import app.aryan447.mpvium.presentation.Screen
+import app.aryan447.mpvium.ui.preferences.components.CustomButtonChip
 import app.aryan447.mpvium.ui.preferences.components.PlayerButtonChip
 import app.aryan447.mpvium.ui.theme.glassSheetContainerColor
 import app.aryan447.mpvium.ui.theme.spacing
@@ -92,7 +96,13 @@ object PlayerControlsPreferencesScreen : Screen {
     val backstack = LocalBackStack.current
     val isTv = LocalIsTv.current
     val appearancePrefs = koinInject<AppearancePreferences>()
+    val advancedPrefs = koinInject<AdvancedPreferences>()
     val playerPrefs = koinInject<PlayerPreferences>()
+
+    val rawCustomButtons by advancedPrefs.customScriptButtons.collectAsState()
+    val customButtonById = remember(rawCustomButtons) {
+      CustomScriptButton.decode(rawCustomButtons).associateBy { it.id }
+    }
 
     val playerLayout by appearancePrefs.playerLayout.collectAsState()
 
@@ -103,29 +113,29 @@ object PlayerControlsPreferencesScreen : Screen {
     val portraitBottomState by appearancePrefs.portraitBottomControls.collectAsState()
 
     val topRightButtons = remember(topRState) {
-      appearancePrefs.parseButtons(topRState, mutableSetOf())
+      appearancePrefs.parseLayoutItems(topRState)
     }
 
     val bottomRightButtons = remember(bottomRState) {
-      appearancePrefs.parseButtons(bottomRState, mutableSetOf())
+      appearancePrefs.parseLayoutItems(bottomRState)
     }
 
     val bottomLeftButtons = remember(bottomLState) {
-      appearancePrefs.parseButtons(bottomLState, mutableSetOf())
+      appearancePrefs.parseLayoutItems(bottomLState)
     }
 
     val portraitBottomButtons = remember(portraitBottomState) {
-      appearancePrefs.parseButtons(portraitBottomState, mutableSetOf())
+      appearancePrefs.parseLayoutItems(portraitBottomState)
     }
 
     val modernActionState by appearancePrefs.modernActionControls.collectAsState()
     val modernActionButtons = remember(modernActionState) {
-      appearancePrefs.parseButtons(modernActionState, mutableSetOf())
+      appearancePrefs.parseLayoutItems(modernActionState)
     }
 
     val modernTopLeftState by appearancePrefs.modernTopLeftControls.collectAsState()
     val modernTopLeftButtons = remember(modernTopLeftState) {
-      appearancePrefs.parseButtons(modernTopLeftState, mutableSetOf())
+      appearancePrefs.parseLayoutItems(modernTopLeftState)
     }
 
     val listState = rememberLazyListState()
@@ -218,7 +228,7 @@ object PlayerControlsPreferencesScreen : Screen {
                     backstack.add(ControlLayoutEditorScreen(ControlRegion.MODERN_TOP_LEFT))
                   },
                 )
-                PreferenceIconSummary(buttons = modernTopLeftButtons)
+                PreferenceIconSummary(buttons = modernTopLeftButtons, customButtonById = customButtonById)
 
                 PreferenceDivider()
 
@@ -229,7 +239,7 @@ object PlayerControlsPreferencesScreen : Screen {
                   },
                   modifier = Modifier.settingsHighlightTarget(highlightState, "player.controls.bottom_right"),
                 )
-                PreferenceIconSummary(buttons = modernActionButtons)
+                PreferenceIconSummary(buttons = modernActionButtons, customButtonById = customButtonById)
               } else {
                 PreferenceCategoryWithEditButton(
                   title = stringResource(id = R.string.pref_layout_top_right_controls),
@@ -238,7 +248,7 @@ object PlayerControlsPreferencesScreen : Screen {
                   },
                   modifier = Modifier.settingsHighlightTarget(highlightState, "player.controls.top_right"),
                 )
-                PreferenceIconSummary(buttons = topRightButtons)
+                PreferenceIconSummary(buttons = topRightButtons, customButtonById = customButtonById)
 
                 PreferenceDivider()
 
@@ -249,7 +259,7 @@ object PlayerControlsPreferencesScreen : Screen {
                   },
                   modifier = Modifier.settingsHighlightTarget(highlightState, "player.controls.bottom_right"),
                 )
-                PreferenceIconSummary(buttons = bottomRightButtons)
+                PreferenceIconSummary(buttons = bottomRightButtons, customButtonById = customButtonById)
 
                 PreferenceDivider()
 
@@ -260,7 +270,7 @@ object PlayerControlsPreferencesScreen : Screen {
                   },
                   modifier = Modifier.settingsHighlightTarget(highlightState, "player.controls.bottom_left"),
                 )
-                PreferenceIconSummary(buttons = bottomLeftButtons)
+                PreferenceIconSummary(buttons = bottomLeftButtons, customButtonById = customButtonById)
               }
             }
           }
@@ -280,7 +290,7 @@ object PlayerControlsPreferencesScreen : Screen {
                   },
                   modifier = Modifier.settingsHighlightTarget(highlightState, "player.controls.portrait_bottom"),
                 )
-                PreferenceIconSummary(buttons = portraitBottomButtons)
+                PreferenceIconSummary(buttons = portraitBottomButtons, customButtonById = customButtonById)
               }
             }
           }
@@ -842,7 +852,13 @@ object PlayerControlsPreferencesScreen : Screen {
    */
   @OptIn(ExperimentalLayoutApi::class)
   @Composable
-  private fun PreferenceIconSummary(buttons: List<PlayerButton>) {
+  private fun PreferenceIconSummary(
+    buttons: List<LayoutControlItem>,
+    customButtonById: Map<String, CustomScriptButton>,
+  ) {
+    val visibleItems = buttons.filter {
+      it !is LayoutControlItem.Custom || it.id in customButtonById
+    }
     FlowRow(
       modifier =
         Modifier
@@ -851,22 +867,37 @@ object PlayerControlsPreferencesScreen : Screen {
       horizontalArrangement = Arrangement.spacedBy(8.dp), // Increased spacing
       verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
-      if (buttons.isEmpty()) {
+      if (visibleItems.isEmpty()) {
         Text(
           "None", // TODO: strings
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       } else {
-        buttons.forEach { button ->
-          // Use the chip in "preview mode" (no badge, enabled=true but no onClick)
-          PlayerButtonChip(
-            button = button,
-            enabled = true,
-            onClick = null,
-            badgeIcon = null,
-            badgeColor = null
-          )
+        visibleItems.forEach { item ->
+          when (item) {
+            is LayoutControlItem.Builtin -> {
+              PlayerButtonChip(
+                button = item.button,
+                enabled = true,
+                onClick = null,
+                badgeIcon = null,
+                badgeColor = null,
+              )
+            }
+            is LayoutControlItem.Custom -> {
+              val customBtn = customButtonById[item.id]
+              if (customBtn != null) {
+                CustomButtonChip(
+                  customButton = customBtn,
+                  enabled = true,
+                  onClick = null,
+                  badgeIcon = null,
+                  badgeColor = null,
+                )
+              }
+            }
+          }
         }
       }
     }

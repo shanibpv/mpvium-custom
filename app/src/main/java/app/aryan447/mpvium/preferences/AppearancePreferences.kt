@@ -9,6 +9,37 @@ import app.aryan447.mpvium.ui.theme.DarkMode
 import app.aryan447.mpvium.ui.theme.decodeCustomThemes
 import app.aryan447.mpvium.ui.theme.encodeCustomThemes
 
+sealed interface LayoutControlItem {
+  val token: String
+
+  data class Builtin(val button: PlayerButton) : LayoutControlItem {
+    override val token: String get() = button.name
+  }
+
+  data class Custom(val id: String) : LayoutControlItem {
+    override val token: String get() = "$CUSTOM_PREFIX$id"
+  }
+
+  companion object {
+    const val CUSTOM_PREFIX = "CUSTOM:"
+
+    fun parse(rawToken: String): LayoutControlItem? {
+      val trimmed = rawToken.trim()
+      if (trimmed.isEmpty()) return null
+      if (trimmed.startsWith(CUSTOM_PREFIX, ignoreCase = true)) {
+        val id = trimmed.substring(CUSTOM_PREFIX.length).trim()
+        return if (id.isNotEmpty()) Custom(id) else null
+      }
+      return try {
+        val btn = PlayerButton.valueOf(trimmed.uppercase())
+        if (btn == PlayerButton.NONE) null else Builtin(btn)
+      } catch (_: IllegalArgumentException) {
+        null
+      }
+    }
+  }
+}
+
 class AppearancePreferences(
   preferenceStore: PreferenceStore,
 ) {
@@ -184,4 +215,47 @@ class AppearancePreferences(
       }.filter { it != PlayerButton.NONE }
       .filter { usedButtons.add(it) }
       .toList()
+
+  fun parseLayoutItems(
+    csv: String,
+    usedTokens: MutableSet<String> = mutableSetOf(),
+  ): List<LayoutControlItem> =
+    csv
+      .splitToSequence(',')
+      .mapNotNull { LayoutControlItem.parse(it) }
+      .filter { usedTokens.add(it.token) }
+      .toList()
+
+  fun addCustomButtonToModernActions(buttonId: String) {
+    val token = "${LayoutControlItem.CUSTOM_PREFIX}$buttonId"
+    val items = parseLayoutItems(modernActionControls.get()).toMutableList()
+    if (items.any { it.token == token }) return
+    val moreIndex = items.indexOfFirst { it is LayoutControlItem.Builtin && it.button == PlayerButton.MORE_OPTIONS }
+    val newItem = LayoutControlItem.Custom(buttonId)
+    if (moreIndex >= 0) {
+      items.add(moreIndex, newItem)
+    } else {
+      items.add(newItem)
+    }
+    modernActionControls.set(items.joinToString(",") { it.token })
+  }
+
+  fun removeCustomButtonFromLayouts(buttonId: String) {
+    val token = "${LayoutControlItem.CUSTOM_PREFIX}$buttonId"
+    listOf(
+      topLeftControls,
+      topRightControls,
+      bottomRightControls,
+      bottomLeftControls,
+      portraitBottomControls,
+      modernActionControls,
+      modernTopLeftControls,
+    ).forEach { pref ->
+      val current = parseLayoutItems(pref.get())
+      val filtered = current.filterNot { it.token == token }
+      if (filtered.size != current.size) {
+        pref.set(filtered.joinToString(",") { it.token })
+      }
+    }
+  }
 }

@@ -856,9 +856,15 @@ fun PlayerControls(
           val modernActionButtons = remember(modernActionControlsState) {
             appearancePreferences.parseButtons(modernActionControlsState, mutableSetOf())
           }
+          val modernActionItems = remember(modernActionControlsState) {
+            appearancePreferences.parseLayoutItems(modernActionControlsState)
+          }
           val modernTopLeftControlsState by appearancePreferences.modernTopLeftControls.collectAsState()
           val modernTopLeftButtons = remember(modernTopLeftControlsState) {
             appearancePreferences.parseButtons(modernTopLeftControlsState, mutableSetOf())
+          }
+          val modernTopLeftItems = remember(modernTopLeftControlsState) {
+            appearancePreferences.parseLayoutItems(modernTopLeftControlsState)
           }
           ModernPlayerControls(
             viewModel = viewModel,
@@ -893,6 +899,8 @@ fun PlayerControls(
             bottomRightButtons = bottomRightButtons,
             actionButtons = modernActionButtons,
             topLeftButtons = modernTopLeftButtons,
+            actionItems = modernActionItems,
+            topLeftItems = modernTopLeftItems,
             amoledMode = amoledMode,
             showButtonsBackground = showButtonsBackground,
             showSystemStatusBar = showSystemStatusBar,

@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aryan447.mpvium.R
 import app.aryan447.mpvium.preferences.AdvancedPreferences
+import app.aryan447.mpvium.preferences.AppearancePreferences
 import app.aryan447.mpvium.preferences.CustomButtonPresets
 import app.aryan447.mpvium.preferences.CustomScriptButton
 import app.aryan447.mpvium.preferences.preference.collectAsState
@@ -83,6 +84,7 @@ object CustomButtonsScreen : Screen {
     val context = LocalContext.current
     val backStack = LocalBackStack.current
     val preferences = koinInject<AdvancedPreferences>()
+    val appearancePreferences = koinInject<AppearancePreferences>()
     val rawButtons by preferences.customScriptButtons.collectAsState()
     val buttons = remember(rawButtons) { CustomScriptButton.decode(rawButtons) }
 
@@ -124,8 +126,10 @@ object CustomButtonsScreen : Screen {
             val xml = stream.bufferedReader().readText()
             val imported = CustomScriptButton.fromXml(xml)
             if (imported.isNotEmpty()) {
-              val next = buttons + imported.map { b -> b.copy(id = UUID.randomUUID().toString()) }
+              val cloned = imported.map { b -> b.copy(id = UUID.randomUUID().toString()) }
+              val next = buttons + cloned
               saveButtons(next)
+              cloned.forEach { appearancePreferences.addCustomButtonToModernActions(it.id) }
               val scriptsDir = File(context.filesDir, "scripts")
               val missingScripts = imported.mapNotNull { btn ->
                 val combined = btn.code + " " + btn.longPressCode
@@ -418,7 +422,7 @@ object CustomButtonsScreen : Screen {
                 if (draftIconType == CustomScriptButton.ICON_TYPE_NONE) true else draftShowLabel
               val next =
                 if (editingId == null) {
-                  buttons + CustomScriptButton(
+                  val created = CustomScriptButton(
                     id = UUID.randomUUID().toString(),
                     title = draftTitle.trim(),
                     code = draftCode.trim(),
@@ -429,6 +433,8 @@ object CustomButtonsScreen : Screen {
                     iconValue = draftIconValue,
                     showLabel = resolvedShowLabel,
                   )
+                  appearancePreferences.addCustomButtonToModernActions(created.id)
+                  buttons + created
                 } else {
                   buttons.map {
                     if (it.id == editingId) {
@@ -483,6 +489,7 @@ object CustomButtonsScreen : Screen {
                       position = preset.position,
                     )
                     saveButtons(buttons + newBtn)
+                    appearancePreferences.addCustomButtonToModernActions(newBtn.id)
                     if (preset.requiredScript != null) {
                       val scriptsDir = File(context.filesDir, "scripts")
                       val exists = scriptsDir.exists() && scriptsDir.listFiles()?.any {
@@ -682,23 +689,12 @@ object CustomButtonsScreen : Screen {
                     }
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                      Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                      ) {
-                        Text(
-                          button.title,
-                          style = MaterialTheme.typography.titleMedium,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Text(
-                          text = "Bottom-right",
-                          style = MaterialTheme.typography.labelSmall,
-                          color = MaterialTheme.colorScheme.primary,
-                        )
-                      }
+                      Text(
+                        button.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
                       Text(
                         text = "Tap: ${button.code}" +
                           if (button.longPressCode.isNotBlank()) "\nHold: ${button.longPressCode}" else "",
@@ -737,7 +733,10 @@ object CustomButtonsScreen : Screen {
                         .size(28.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .clickable { saveButtons(buttons.filterNot { it.id == button.id }) },
+                        .clickable {
+                          saveButtons(buttons.filterNot { it.id == button.id })
+                          appearancePreferences.removeCustomButtonFromLayouts(button.id)
+                        },
                       contentAlignment = Alignment.Center,
                     ) {
                       Icon(

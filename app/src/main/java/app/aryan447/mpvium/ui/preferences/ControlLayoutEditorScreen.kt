@@ -39,12 +39,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.aryan447.mpvium.preferences.AdvancedPreferences
 import app.aryan447.mpvium.preferences.AppearancePreferences
+import app.aryan447.mpvium.preferences.CustomScriptButton
+import app.aryan447.mpvium.preferences.LayoutControlItem
 import app.aryan447.mpvium.preferences.PlayerButton
 import app.aryan447.mpvium.preferences.allPlayerButtons
 import app.aryan447.mpvium.preferences.preference.Preference
+import app.aryan447.mpvium.preferences.preference.collectAsState
 import app.aryan447.mpvium.presentation.Screen
 import app.aryan447.mpvium.presentation.components.ConfirmDialog
+import app.aryan447.mpvium.ui.player.controls.components.CustomButtonIcon
+import app.aryan447.mpvium.ui.player.controls.components.CustomButtonIconRegistry
+import app.aryan447.mpvium.ui.preferences.components.CustomButtonChip
 import app.aryan447.mpvium.ui.preferences.components.PlayerButtonChip
 import kotlinx.serialization.Serializable
 import me.zhanghai.compose.preference.PreferenceCategory
@@ -61,6 +68,10 @@ data class ControlLayoutEditorScreen(
   @Composable
   override fun Content() {
     val preferences = koinInject<AppearancePreferences>()
+    val advancedPreferences = koinInject<AdvancedPreferences>()
+    val rawCustomButtons by advancedPreferences.customScriptButtons.collectAsState()
+    val customButtons = remember(rawCustomButtons) { CustomScriptButton.decode(rawCustomButtons) }
+    val customButtonById = remember(customButtons) { customButtons.associateBy { it.id } }
 
     // Get all 4 preferences as a List
     val prefs =
@@ -105,7 +116,7 @@ data class ControlLayoutEditorScreen(
     val prefToEdit: Preference<String> = prefs[0]
 
     // State for buttons used in *other* regions
-    val disabledButtons by remember {
+    val disabledTokens by remember {
       mutableStateOf(
         if (region == ControlRegion.PORTRAIT_BOTTOM || region == ControlRegion.MODERN_ACTIONS || region == ControlRegion.MODERN_TOP_LEFT) {
           emptySet()
@@ -113,38 +124,26 @@ data class ControlLayoutEditorScreen(
           val otherPref1: Preference<String> = prefs[1]
           val otherPref2: Preference<String> = prefs[2]
           val otherPref3: Preference<String> = prefs[3]
-          (otherPref1.get().split(',') + otherPref2.get().split(',') + otherPref3.get().split(','))
-            .filter(String::isNotBlank)
-            .mapNotNull {
-              try {
-                PlayerButton.valueOf(it)
-              } catch (_: Exception) {
-                null
-              }
-            }.toSet()
+          (
+            preferences.parseLayoutItems(otherPref1.get()) +
+              preferences.parseLayoutItems(otherPref2.get()) +
+              preferences.parseLayoutItems(otherPref3.get())
+          ).map { it.token }.toSet()
         },
       )
     }
 
-    var selectedButtons by remember {
+    var selectedItems by remember(customButtonById) {
       mutableStateOf(
-        prefToEdit
-          .get()
-          .split(',')
-          .filter(String::isNotBlank)
-          .mapNotNull {
-            try {
-              PlayerButton.valueOf(it)
-            } catch (_: Exception) {
-              null
-            }
-          },
+        preferences.parseLayoutItems(prefToEdit.get()).filter { item ->
+          item !is LayoutControlItem.Custom || item.id in customButtonById
+        },
       )
     }
 
     DisposableEffect(Unit) {
       onDispose {
-        prefToEdit.set(selectedButtons.joinToString(","))
+        prefToEdit.set(selectedItems.joinToString(",") { it.token })
       }
     }
 
@@ -168,17 +167,9 @@ data class ControlLayoutEditorScreen(
         subtitle = "This will reset the controls in this region to their default configuration.",
         onConfirm = {
           prefToEdit.delete()
-          selectedButtons = prefToEdit
-            .get()
-            .split(',')
-            .filter(String::isNotBlank)
-            .mapNotNull {
-              try {
-                PlayerButton.valueOf(it)
-              } catch (_: Exception) {
-                null
-              }
-            }
+          selectedItems = preferences.parseLayoutItems(prefToEdit.get()).filter { item ->
+            item !is LayoutControlItem.Custom || item.id in customButtonById
+          }
           showResetDialog = false
         },
         onCancel = {
@@ -202,15 +193,15 @@ data class ControlLayoutEditorScreen(
       ProvidePreferenceLocals {
         val gridState = rememberLazyGridState()
         val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
-            val fromKey = from.key as? PlayerButton
-            val toKey = to.key as? PlayerButton
+            val fromKey = from.key as? String
+            val toKey = to.key as? String
 
-            val fromIndex = selectedButtons.indexOf(fromKey)
-            val toIndex = selectedButtons.indexOf(toKey)
+            val fromIndex = selectedItems.indexOfFirst { it.token == fromKey }
+            val toIndex = selectedItems.indexOfFirst { it.token == toKey }
 
             // Only update if indices are valid to prevent unnecessary state changes
-            if (fromIndex in selectedButtons.indices && toIndex in selectedButtons.indices && fromIndex != toIndex) {
-                selectedButtons = selectedButtons.toMutableList().apply {
+            if (fromIndex in selectedItems.indices && toIndex in selectedItems.indices && fromIndex != toIndex) {
+                selectedItems = selectedItems.toMutableList().apply {
                     add(toIndex, removeAt(fromIndex))
                 }
             }
@@ -237,7 +228,7 @@ data class ControlLayoutEditorScreen(
             }
 
             // --- 2. Selected Controls (Reorderable) ---
-            if (selectedButtons.isEmpty()) {
+            if (selectedItems.isEmpty()) {
                  item(span = { GridItemSpan(maxLineSpan) }) {
                      androidx.compose.material3.Surface(
                          modifier = Modifier
@@ -279,19 +270,19 @@ data class ControlLayoutEditorScreen(
                  }
             } else {
                 items(
-                    count = selectedButtons.size,
-                    key = { selectedButtons[it] },
+                    count = selectedItems.size,
+                    key = { selectedItems[it].token },
                     span = { index ->
-                        val button = selectedButtons[index]
-                        if (button == PlayerButton.CURRENT_CHAPTER || button == PlayerButton.VIDEO_TITLE) {
+                        val item = selectedItems[index]
+                        if (item is LayoutControlItem.Builtin && (item.button == PlayerButton.CURRENT_CHAPTER || item.button == PlayerButton.VIDEO_TITLE)) {
                             GridItemSpan(maxLineSpan)
                         } else {
                             GridItemSpan(1)
                         }
                     }
                 ) { index ->
-                    val button = selectedButtons[index]
-                    ReorderableItem(reorderableState, key = button) { isDragging ->
+                    val item = selectedItems[index]
+                    ReorderableItem(reorderableState, key = item.token) { isDragging ->
                        val elevation by animateFloatAsState(
                            targetValue = if (isDragging) 8f else 0f,
                            label = "drag_elevation"
@@ -302,7 +293,7 @@ data class ControlLayoutEditorScreen(
                            modifier = Modifier
                                .draggableHandle()
                                .then(
-                                   if (button == PlayerButton.CURRENT_CHAPTER || button == PlayerButton.VIDEO_TITLE) {
+                                   if (item is LayoutControlItem.Builtin && (item.button == PlayerButton.CURRENT_CHAPTER || item.button == PlayerButton.VIDEO_TITLE)) {
                                        Modifier.wrapContentWidth(Alignment.Start)
                                    } else {
                                        Modifier
@@ -312,13 +303,29 @@ data class ControlLayoutEditorScreen(
                            shadowElevation = elevation.dp,
                            color = Color.Transparent
                        ) {
-                            PlayerButtonChip(
-                                button = button,
-                                enabled = true,
-                                onClick = { selectedButtons = selectedButtons - button },
-                                badgeIcon = Icons.Default.RemoveCircle,
-                                badgeColor = Color(0xFFEF5350),
-                            )
+                            when (item) {
+                                is LayoutControlItem.Builtin -> {
+                                    PlayerButtonChip(
+                                        button = item.button,
+                                        enabled = true,
+                                        onClick = { selectedItems = selectedItems.filterNot { it.token == item.token } },
+                                        badgeIcon = Icons.Default.RemoveCircle,
+                                        badgeColor = Color(0xFFEF5350),
+                                    )
+                                }
+                                is LayoutControlItem.Custom -> {
+                                    val customBtn = customButtonById[item.id]
+                                    if (customBtn != null) {
+                                        CustomButtonChip(
+                                            customButton = customBtn,
+                                            enabled = true,
+                                            onClick = { selectedItems = selectedItems.filterNot { it.token == item.token } },
+                                            badgeIcon = Icons.Default.RemoveCircle,
+                                            badgeColor = Color(0xFFEF5350),
+                                        )
+                                    }
+                                }
+                            }
                        }
                     }
                 }
@@ -345,20 +352,41 @@ data class ControlLayoutEditorScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val availableButtons = allPlayerButtons.filter { it !in selectedButtons }
-                        availableButtons.forEach { button ->
-                            val isEnabled = button !in disabledButtons
-                            PlayerButtonChip(
-                                button = button,
-                                enabled = isEnabled,
-                                onClick = { selectedButtons = selectedButtons + button },
-                                badgeIcon = Icons.Default.AddCircle,
-                                badgeColor = if (isEnabled) MaterialTheme.colorScheme.primary
-                                             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                            )
+                        val selectedTokens = selectedItems.map { it.token }.toSet()
+                        val allItems =
+                            allPlayerButtons.map { LayoutControlItem.Builtin(it) } +
+                                customButtons.map { LayoutControlItem.Custom(it.id) }
+                        val availableItems = allItems.filter { it.token !in selectedTokens }
+                        availableItems.forEach { item ->
+                            val isEnabled = item.token !in disabledTokens
+                            when (item) {
+                                is LayoutControlItem.Builtin -> {
+                                    PlayerButtonChip(
+                                        button = item.button,
+                                        enabled = isEnabled,
+                                        onClick = { selectedItems = selectedItems + item },
+                                        badgeIcon = Icons.Default.AddCircle,
+                                        badgeColor = if (isEnabled) MaterialTheme.colorScheme.primary
+                                                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                    )
+                                }
+                                is LayoutControlItem.Custom -> {
+                                    val customBtn = customButtonById[item.id]
+                                    if (customBtn != null) {
+                                        CustomButtonChip(
+                                            customButton = customBtn,
+                                            enabled = isEnabled,
+                                            onClick = { selectedItems = selectedItems + item },
+                                            badgeIcon = Icons.Default.AddCircle,
+                                            badgeColor = if (isEnabled) MaterialTheme.colorScheme.primary
+                                                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                        )
+                                    }
+                                }
+                            }
                         }
 
-                        if (availableButtons.isEmpty()) {
+                        if (availableItems.isEmpty()) {
                             androidx.compose.foundation.layout.Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
@@ -376,7 +404,7 @@ data class ControlLayoutEditorScreen(
 
             // --- 5. Icons Legend ---
             item(span = { GridItemSpan(maxLineSpan) }) {
-                IconsLegend()
+                IconsLegend(customButtons = customButtons)
                 Spacer(Modifier.height(16.dp))
             }
         }
@@ -390,7 +418,9 @@ data class ControlLayoutEditorScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun IconsLegend() {
+private fun IconsLegend(
+    customButtons: List<CustomScriptButton> = emptyList(),
+) {
     androidx.compose.material3.Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -454,6 +484,29 @@ private fun IconsLegend() {
 
                         Text(
                             text = app.aryan447.mpvium.preferences.getPlayerButtonLabel(button),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(end = 4.dp)
+                        )
+                    }
+                }
+                customButtons.forEach { customBtn ->
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.wrapContentWidth()
+                    ) {
+                        if (CustomButtonIconRegistry.hasIcon(customBtn)) {
+                            CustomButtonIcon(
+                                iconType = customBtn.iconType,
+                                iconValue = customBtn.iconValue,
+                                contentDescription = customBtn.title,
+                                size = 20.dp,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = customBtn.title,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(end = 4.dp)
