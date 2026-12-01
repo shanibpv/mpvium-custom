@@ -5,11 +5,13 @@ import android.content.res.Configuration
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -92,6 +94,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -488,9 +491,9 @@ data class MovieDetailScreen(
               }
 
               // Badges Row
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
+              FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 if (!currentMovie.year.isNullOrBlank()) {
                   Surface(
@@ -614,7 +617,9 @@ data class MovieDetailScreen(
                   )
                   if (overview.length > 140) {
                     Text(
-                      text = if (isExpanded) "Show less" else "Read more",
+                      text = stringResource(
+                        if (isExpanded) R.string.movie_detail_show_less else R.string.movie_detail_read_more,
+                      ),
                       style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                       color = MaterialTheme.colorScheme.primary,
                       modifier = Modifier
@@ -972,26 +977,40 @@ private fun MatchOptionRow(
 
 @Composable
 private fun MovieCastSection(cast: List<CastMember>) {
-  Column(modifier = Modifier.fillMaxWidth()) {
+  val isGlass = LocalGlass.current
+  val avatarBorder = if (isGlass) {
+    glassRimColor(isSystemInDarkTheme())
+  } else {
+    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+  }
+
+  Column(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
     Text(
       text = stringResource(R.string.movie_detail_cast_title),
       style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
       color = MaterialTheme.colorScheme.onBackground,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.fillMaxWidth(),
     )
     Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
     LazyRow(
-      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium, Alignment.CenterHorizontally),
     ) {
       items(cast) { member ->
         Column(
-          modifier = Modifier.width(88.dp),
+          modifier = Modifier.width(92.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Box(
             modifier = Modifier
               .size(72.dp)
               .clip(CircleShape)
-              .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+              .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+              .border(1.dp, avatarBorder, CircleShape),
             contentAlignment = Alignment.Center,
           ) {
             if (!member.profileUrl.isNullOrBlank()) {
@@ -1015,16 +1034,21 @@ private fun MovieCastSection(cast: List<CastMember>) {
             text = member.name,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
           )
           member.character?.takeIf { it.isNotBlank() }?.let { role ->
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
               text = role,
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
+              textAlign = TextAlign.Center,
+              maxLines = 2,
               overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
         }
@@ -1053,11 +1077,20 @@ private fun MovieReviewsSection(reviews: List<MovieReview>) {
 @Composable
 private fun MovieReviewCard(review: MovieReview) {
   var isExpanded by remember { mutableStateOf(false) }
+  val isGlass = LocalGlass.current
+  val canExpand = review.content.length > 180
+  val shape = RoundedCornerShape(16.dp)
   Surface(
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    shape = RoundedCornerShape(16.dp),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-    modifier = Modifier.fillMaxWidth(),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    shape = shape,
+    border = BorderStroke(
+      1.dp,
+      if (isGlass) glassRimColor(isSystemInDarkTheme()) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+    ),
+    modifier = Modifier
+      .fillMaxWidth()
+      .glassSheen(shape, isGlass)
+      .then(if (canExpand) Modifier.clip(shape).clickable { isExpanded = !isExpanded } else Modifier),
   ) {
     Column(
       modifier = Modifier
@@ -1119,16 +1152,14 @@ private fun MovieReviewCard(review: MovieReview) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.animateContentSize(),
       )
-      if (review.content.length > 180) {
+      if (canExpand) {
         Text(
           text = stringResource(
             if (isExpanded) R.string.movie_detail_show_less else R.string.movie_detail_read_more,
           ),
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
           color = MaterialTheme.colorScheme.primary,
-          modifier = Modifier
-            .clickable { isExpanded = !isExpanded }
-            .padding(top = 6.dp),
+          modifier = Modifier.padding(top = 6.dp),
         )
       }
     }

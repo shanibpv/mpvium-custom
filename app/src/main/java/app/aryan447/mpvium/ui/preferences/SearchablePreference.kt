@@ -126,7 +126,7 @@ object SearchablePreferences {
                 key = "appearance.show_poster_ratings",
                 titleRes = R.string.pref_appearance_show_poster_ratings_title,
                 summaryRes = R.string.pref_appearance_show_poster_ratings_summary,
-                keywords = listOf("rating", "ratings", "poster", "tmdb", "star", "score", "shows", "movies", "titles"),
+                keywords = listOf("rating", "ratings", "poster", "imdb", "tmdb", "star", "score", "shows", "movies", "titles"),
                 category = "Appearance",
                 screen = AppearancePreferencesScreen,
             ))

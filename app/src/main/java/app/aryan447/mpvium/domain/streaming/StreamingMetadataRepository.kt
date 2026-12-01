@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable
 data class CachedMediaMetadata(
   val tmdbId: Int? = null,
+  val imdbId: String? = null,
   val title: String,
   val posterUrl: String? = null,
   val backdropUrl: String? = null,
@@ -164,6 +165,11 @@ class StreamingMetadataRepository(
   private val memoryCache = ConcurrentHashMap<String, CachedMediaMetadata>()
   private val attemptedRatingBackfills = ConcurrentHashMap.newKeySet<String>()
   private val attemptedMovieDetailBackfills = ConcurrentHashMap.newKeySet<String>()
+
+  fun resetRetryGuards() {
+    attemptedRatingBackfills.clear()
+    attemptedMovieDetailBackfills.clear()
+  }
   private val cacheMutex = Mutex()
   private val persistMutex = Mutex()
   private var isCacheLoaded = false
@@ -329,8 +335,8 @@ class StreamingMetadataRepository(
       // open). Only forceRefresh, a manual match pick, or deletion evicts.
 
       if (cached != null && preferred == null && !forceRefresh) {
-        val needsRatingBackfill = cached.tmdbId != null &&
-          (cached.rating == null || (series.seasons.isNotEmpty() && cached.episodeRatings.isEmpty())) &&
+        val needsRatingBackfill = (cached.rating == null || cached.imdbId.isNullOrBlank() ||
+          (series.seasons.isNotEmpty() && cached.episodeRatings.isEmpty())) &&
           attemptedRatingBackfills.add(cacheKey)
         val resolved = if (needsRatingBackfill) backfillSeriesRatings(series, cacheKey, cached) else cached
         return@withContext applyMetadataToSeries(series, resolved)
@@ -357,7 +363,15 @@ class StreamingMetadataRepository(
         var backdrop = match.backdrop?.let { formatImageUrl(it, backdropBase) }
         var overview = match.overview
         var year = match.releaseYear ?: series.year
-        var rating: Float? = wyzieRepository.getTmdbRating(match.id, isTv = true) ?: match.voteAverage?.takeIf { it > 0f }
+        val resolvedTitleForRating = match.title.ifBlank { series.originalTitle ?: series.title }
+        val (resolvedImdbId, imdbRating) = wyzieRepository.getImdbRating(
+          title = resolvedTitleForRating,
+          year = year,
+          tmdbId = match.id.takeIf { it > 0 },
+          isTv = true,
+          knownImdbId = match.imdbId ?: cached?.imdbId,
+        )
+        var rating: Float? = imdbRating ?: match.voteAverage?.takeIf { it > 0f }
 
         // Try getting full TV show details
         val showDetails = runCatching { wyzieRepository.getTvShowDetails(match.id).getOrNull() }.getOrNull()
@@ -397,6 +411,7 @@ class StreamingMetadataRepository(
 
         val cachedMetadata = CachedMediaMetadata(
           tmdbId = match.id,
+          imdbId = resolvedImdbId ?: match.imdbId ?: cached?.imdbId,
           title = match.title.ifBlank { series.originalTitle ?: series.title },
           posterUrl = poster,
           backdropUrl = backdrop,
@@ -620,18 +635,19 @@ class StreamingMetadataRepository(
 
       if (cached != null && preferred == null && !forceRefresh) {
         val needsExtendedBackfill = includeExtendedDetails &&
-          cached.tmdbId != null &&
           (cached.overview.isNullOrBlank() ||
             cached.genres.isEmpty() ||
             cached.cast.isEmpty() ||
+            cached.cast.size <= 3 ||
+            cached.cast.none { !it.profileUrl.isNullOrBlank() } ||
             cached.reviews.isEmpty() ||
-            cached.rating == null) &&
+            cached.rating == null ||
+            cached.imdbId.isNullOrBlank()) &&
           attemptedMovieDetailBackfills.add(cacheKey)
         val resolved = if (needsExtendedBackfill) {
           backfillMovieExtendedDetails(cacheKey, cached)
         } else {
-          val needsRatingBackfill = cached.tmdbId != null &&
-            cached.rating == null &&
+          val needsRatingBackfill = (cached.rating == null || cached.imdbId.isNullOrBlank()) &&
             attemptedRatingBackfills.add(cacheKey)
           if (needsRatingBackfill) backfillMovieRating(cacheKey, cached) else cached
         }
@@ -653,11 +669,32 @@ class StreamingMetadataRepository(
         if (match != null) {
           val poster = match.poster?.let { formatImageUrl(it, posterBase) }
           val backdrop = match.backdrop?.let { formatImageUrl(it, backdropBase) }
+          val resolvedTitle = match.title.ifBlank { rawMovieTitle }
+          val year = match.releaseYear ?: rawMovieYear
+          val knownImdb = match.imdbId ?: if (preferred == null) cached?.imdbId else null
+
           val extended = if (includeExtendedDetails) {
-            wyzieRepository.getMovieDetails(match.id, match.imdbId)
+            wyzieRepository.getMovieDetails(
+              id = match.id,
+              title = resolvedTitle,
+              year = year,
+              imdbId = knownImdb,
+            )
           } else {
             null
           }
+          val (ratingImdbId, imdbRating) = if (extended != null) {
+            extended.imdbId to extended.rating
+          } else {
+            wyzieRepository.getImdbRating(
+              title = resolvedTitle,
+              year = year,
+              tmdbId = match.id.takeIf { it > 0 },
+              isTv = false,
+              knownImdbId = knownImdb,
+            )
+          }
+
           val overview = extended?.overview ?: match.overview
           val genres = extended?.genres ?: emptyList()
           val cast = extended?.cast?.map {
@@ -675,14 +712,13 @@ class StreamingMetadataRepository(
               createdAt = it.createdAt,
             )
           } ?: emptyList()
-          val year = match.releaseYear ?: rawMovieYear
-          val rating = extended?.rating
-            ?: wyzieRepository.getTmdbRating(match.id, isTv = false)
-            ?: match.voteAverage?.takeIf { it > 0f }
+          val rating = imdbRating ?: match.voteAverage?.takeIf { it > 0f }
+          val finalImdbId = ratingImdbId ?: knownImdb
 
           val cachedMetadata = CachedMediaMetadata(
             tmdbId = match.id,
-            title = match.title.ifBlank { rawMovieTitle },
+            imdbId = finalImdbId,
+            title = resolvedTitle,
             posterUrl = poster,
             backdropUrl = backdrop,
             rating = rating,
@@ -697,11 +733,13 @@ class StreamingMetadataRepository(
             customPosterPath = cached?.customPosterPath,
           )
 
-          val mergedMetadata = if (manualOverride) {
+          val preserveExisting = (manualOverride || preferred == null) && cached != null
+          val mergedMetadata = if (preserveExisting) {
             cachedMetadata.copy(
+              imdbId = finalImdbId ?: cached?.imdbId,
               posterUrl = poster ?: cached?.posterUrl,
               backdropUrl = backdrop ?: cached?.backdropUrl,
-              overview = overview ?: cached?.overview,
+              overview = overview?.takeIf { it.isNotBlank() } ?: cached?.overview,
               genres = if (genres.isNotEmpty()) genres else (cached?.genres ?: emptyList()),
               cast = if (cast.isNotEmpty()) cast else (cached?.cast ?: emptyList()),
               reviews = if (reviews.isNotEmpty()) reviews else (cached?.reviews ?: emptyList()),
@@ -939,13 +977,25 @@ class StreamingMetadataRepository(
     cacheKey: String,
     cached: CachedMediaMetadata,
   ): CachedMediaMetadata {
-    val tmdbId = cached.tmdbId ?: return cached
-    val newRating = cached.rating ?: wyzieRepository.getTmdbRating(tmdbId, isTv = true)
-    val newEpisodeRatings = if (series.seasons.isNotEmpty() && cached.episodeRatings.isEmpty()) {
+    val tmdbId = cached.tmdbId
+    val (resolvedImdbId, imdbRating) = if (cached.imdbId.isNullOrBlank() || cached.rating == null) {
+      wyzieRepository.getImdbRating(
+        title = cached.title,
+        year = cached.year,
+        tmdbId = tmdbId,
+        isTv = true,
+        knownImdbId = cached.imdbId,
+      )
+    } else {
+      cached.imdbId to cached.rating
+    }
+    val newRating = imdbRating ?: cached.rating
+    val newImdbId = resolvedImdbId ?: cached.imdbId
+    val newEpisodeRatings = if (tmdbId != null && series.seasons.isNotEmpty() && cached.episodeRatings.isEmpty()) {
       val fetched = mutableMapOf<String, Float>()
       series.seasons.keys.forEach { seasonNum ->
         runCatching {
-          val episodes = wyzieRepository.getSeasonEpisodes(tmdbId, seasonNum).getOrNull() ?: emptyList()
+          val episodes = wyzieRepository.getSeasonEpisodes(tmdbId, seasonNum, newImdbId).getOrNull() ?: emptyList()
           episodes.forEach { ep ->
             ep.vote_average?.takeIf { it > 0f }?.let { score ->
               fetched["S${seasonNum}E${ep.episode_number}"] = score
@@ -959,11 +1009,12 @@ class StreamingMetadataRepository(
       cached.episodeRatings
     }
 
-    if (newRating == cached.rating && newEpisodeRatings == cached.episodeRatings) {
+    if (newRating == cached.rating && newImdbId == cached.imdbId && newEpisodeRatings == cached.episodeRatings) {
       return cached
     }
 
     val updated = cached.copy(
+      imdbId = newImdbId,
       rating = newRating,
       episodeRatings = newEpisodeRatings,
     )
@@ -976,9 +1027,20 @@ class StreamingMetadataRepository(
     cacheKey: String,
     cached: CachedMediaMetadata,
   ): CachedMediaMetadata {
-    val tmdbId = cached.tmdbId ?: return cached
-    val newRating = wyzieRepository.getTmdbRating(tmdbId, isTv = false) ?: return cached
-    val updated = cached.copy(rating = newRating)
+    val (resolvedImdbId, newRating) = wyzieRepository.getImdbRating(
+      title = cached.title,
+      year = cached.year,
+      tmdbId = cached.tmdbId,
+      isTv = false,
+      knownImdbId = cached.imdbId,
+    )
+    val finalRating = newRating ?: cached.rating
+    val finalImdbId = resolvedImdbId ?: cached.imdbId
+    if (finalRating == cached.rating && finalImdbId == cached.imdbId) return cached
+    val updated = cached.copy(
+      imdbId = finalImdbId,
+      rating = finalRating,
+    )
     memoryCache[cacheKey] = updated
     persistCache()
     return updated
@@ -988,19 +1050,29 @@ class StreamingMetadataRepository(
     cacheKey: String,
     cached: CachedMediaMetadata,
   ): CachedMediaMetadata {
-    val tmdbId = cached.tmdbId ?: return cached
-    val details = wyzieRepository.getMovieDetails(tmdbId) ?: return cached
+    val details = wyzieRepository.getMovieDetails(
+      id = cached.tmdbId ?: 0,
+      title = cached.title,
+      year = cached.year,
+      imdbId = cached.imdbId,
+    ) ?: return cached
     val newCast = details.cast.map {
       CastMember(name = it.name, character = it.character, profileUrl = it.profilePath)
     }
     val newReviews = details.reviews.map {
       MovieReview(author = it.author, content = it.content, rating = it.rating, createdAt = it.createdAt)
     }
+    val shouldUpgradeCast = newCast.isNotEmpty() && (
+      cached.cast.isEmpty() ||
+        newCast.size > cached.cast.size ||
+        (cached.cast.none { !it.profileUrl.isNullOrBlank() } && newCast.any { !it.profileUrl.isNullOrBlank() })
+      )
     val updated = cached.copy(
-      rating = cached.rating ?: details.rating,
+      imdbId = cached.imdbId ?: details.imdbId,
+      rating = details.rating ?: cached.rating,
       overview = cached.overview?.takeIf { it.isNotBlank() } ?: details.overview,
       genres = if (cached.genres.isNotEmpty()) cached.genres else details.genres,
-      cast = if (cached.cast.isNotEmpty()) cached.cast else newCast,
+      cast = if (shouldUpgradeCast) newCast else cached.cast,
       reviews = if (cached.reviews.isNotEmpty()) cached.reviews else newReviews,
     )
     if (updated == cached) return cached

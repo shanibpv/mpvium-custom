@@ -109,8 +109,13 @@ class StreamingArtworkStore(
       }
 
       try {
-        val request = Request.Builder().url(url).build()
-        client.newCall(request).execute().use { response ->
+        val requestBuilder = Request.Builder().url(url)
+        if (url.contains("wikimedia.org", ignoreCase = true) ||
+          url.contains("wikipedia.org", ignoreCase = true)
+        ) {
+          requestBuilder.header("User-Agent", "mpvium/1.6.0 (https://github.com/aryan447/mpvium)")
+        }
+        client.newCall(requestBuilder.build()).execute().use { response ->
           if (!response.isSuccessful) return@withLock null
           val bytes = response.body.bytes()
           if (bytes.isEmpty()) return@withLock null

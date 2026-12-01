@@ -186,6 +186,9 @@ object MoviesGridScreen : Screen {
 
     LaunchedEffect(refreshKey) {
       withContext(Dispatchers.IO) {
+        if (isRefreshing.value) {
+          metadataRepository.resetRetryGuards()
+        }
         val detected = libraryIndexRepository.getLibrary(force = isRefreshing.value)
         // The scanner treats every non-episode file as a movie. Keep reels,
         // trailers, social exports and personal clips out of the Movies grid;

@@ -234,6 +234,9 @@ data class TitlesScreen(
 
     LaunchedEffect(refreshKey) {
       withContext(Dispatchers.IO) {
+        if (isRefreshing.value) {
+          metadataRepository.resetRetryGuards()
+        }
         val detected = libraryIndexRepository.getLibrary(force = isRefreshing.value)
         val libraryMovies = detected.movies.filter { MovieLibraryClassifier.isMovieLibraryItem(it, isTv = isTv) }
 

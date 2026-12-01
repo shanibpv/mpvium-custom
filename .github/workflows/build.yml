@@ -1,5 +1,8 @@
 name: CI Build
 
+permissions:
+  contents: write
+
 on:
   pull_request:
   push:
@@ -16,6 +19,8 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Generate short SHA
         id: set-short-sha
@@ -55,3 +60,43 @@ jobs:
           name: app-standard-release-apks-ci-signed-${{ env.SHORT_SHA }}
           path: app/build/outputs/apk/standard/release/*.apk
           if-no-files-found: warn
+
+      - name: Prepare preview release APKs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -e
+          mkdir -p preview
+          for abi in universal arm64-v8a; do
+            src="app/build/outputs/apk/standard/release/app-standard-${abi}-release.apk"
+            dest="preview/mpvium-preview-${abi}.apk"
+            if [ -f "$src" ]; then
+              cp "$src" "$dest"
+              sha=$(sha256sum "$dest" | awk '{ print $1 }')
+              varname="apk_${abi//-/_}_sha256"
+              echo "$varname=$sha" >> "$GITHUB_ENV"
+            fi
+          done
+          git tag -f preview "${{ github.sha }}"
+          git push origin refs/tags/preview --force
+
+      - name: Publish rolling preview release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: preview
+          name: "mpvium Preview (${{ env.SHORT_SHA }})"
+          body: |
+            Rolling preview build from commit `${{ github.sha }}`.
+
+            ### Checksums
+            | Variant | SHA-256 |
+            | ------- | ------- |
+            | Universal | ${{ env.apk_universal_sha256 }} |
+            | arm64-v8a | ${{ env.apk_arm64_v8a_sha256 }} |
+          files: |
+            preview/mpvium-preview-universal.apk
+            preview/mpvium-preview-arm64-v8a.apk
+          draft: false
+          prerelease: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

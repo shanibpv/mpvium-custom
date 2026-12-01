@@ -280,6 +280,7 @@ class StreamingHomeViewModel(
   fun refreshMetadata() {
     viewModelScope.launch(Dispatchers.IO) {
       try {
+        metadataRepository.resetRetryGuards()
         val detected = libraryIndexRepository.refresh(force = true)
         val cachedSeries = detected.series.map { metadataRepository.applyCachedSeries(it) }
         val cachedMovies = detected.movies.map { metadataRepository.applyCachedMovie(it) }
@@ -305,7 +306,8 @@ class StreamingHomeViewModel(
             totalVideos = detected.totalVideoCount,
           )
         }
-        enrichSeriesMetadata(detected.series, detected.movies, forceRefresh = true)
+        // Only fetch metadata for new or previously unfetched/incomplete items.
+        enrichSeriesMetadata(detected.series, detected.movies, forceRefresh = false)
       } catch (e: Exception) {
         Log.e("StreamingHomeViewModel", "Error refreshing library", e)
       }

@@ -176,6 +176,9 @@ object SeriesGridScreen : Screen {
 
     LaunchedEffect(refreshKey) {
       withContext(Dispatchers.IO) {
+        if (isRefreshing.value) {
+          metadataRepository.resetRetryGuards()
+        }
         val detected = libraryIndexRepository.getLibrary(force = isRefreshing.value)
         // Drop cached TMDB entries for shows with zero episodes left.
         // Remaining shows reuse their cache with no re-scrape.
