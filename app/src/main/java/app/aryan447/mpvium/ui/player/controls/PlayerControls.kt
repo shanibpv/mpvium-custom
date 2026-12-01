@@ -1517,6 +1517,8 @@ fun PlayerControls(
     val audioTracks by viewModel.audioTracks.collectAsState(persistentListOf())
     val sleepTimerTimeRemaining by viewModel.remainingTime.collectAsState()
     val speedPresets by playerPreferences.speedPresets.collectAsState()
+    val isFetchingChaptersDb by viewModel.isFetchingChaptersDb.collectAsState()
+    val chaptersDbStatus by viewModel.chaptersDbStatus.collectAsState()
 
     PlayerSheets(
       viewModel = viewModel,
@@ -1537,10 +1539,10 @@ fun PlayerControls(
       },
       chapter = chapters.getOrNull(currentChapter ?: 0),
       chapters = chapters.toImmutableList(),
-      onSeekToChapter = {
-        MPVLib.setPropertyInt("chapter", it)
-        viewModel.unpause()
-      },
+      onSeekToChapter = { viewModel.seekToChapter(it) },
+      isFetchingChaptersDb = isFetchingChaptersDb,
+      chaptersDbStatus = chaptersDbStatus,
+      onFetchChaptersDb = { viewModel.loadChaptersDb(forceRefresh = true) },
       decoder = decoder,
       onUpdateDecoder = viewModel::updateDecoder,
       speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),

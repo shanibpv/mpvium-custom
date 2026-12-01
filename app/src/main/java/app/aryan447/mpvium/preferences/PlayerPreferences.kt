@@ -72,6 +72,7 @@ class PlayerPreferences(
   val customSkipDuration = preferenceStore.getInt("custom_skip_duration", 90)
   val skipIntroDuration = preferenceStore.getInt("skip_intro_duration", 90)
   val skipRecapDuration = preferenceStore.getInt("skip_recap_duration", 90)
+  val autoFetchChaptersDb = preferenceStore.getBoolean("auto_fetch_chapters_db", true)
 
   val repeatMode = preferenceStore.getEnum("repeat_mode", RepeatMode.OFF)
   val shuffleEnabled = preferenceStore.getBoolean("shuffle_enabled", false)

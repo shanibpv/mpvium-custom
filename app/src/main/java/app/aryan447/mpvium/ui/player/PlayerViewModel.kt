@@ -97,6 +97,7 @@ class PlayerViewModel(
   private val playbackStateDao: app.aryan447.mpvium.database.dao.PlaybackStateDao by inject()
   private val wyzieRepository: WyzieSearchRepository by inject()
   private val introSkipRepository: app.aryan447.mpvium.repository.intro.IntroSkipRepository by inject()
+  private val chaptersDbRepository: app.aryan447.mpvium.repository.chapters.ChaptersDbRepository by inject()
   private val explainRepository: app.aryan447.mpvium.repository.explain.ExplainRepository by inject()
   private val decoderPreferences: app.aryan447.mpvium.preferences.DecoderPreferences by inject()
   private val anime4kManager: app.aryan447.mpvium.domain.anime4k.Anime4KManager by inject()
@@ -202,6 +203,15 @@ class PlayerViewModel(
 
   private var introSkipTitle = ""
   private val dismissedWindows = mutableSetOf<app.aryan447.mpvium.repository.intro.IntroWindow>()
+
+  // ChaptersDB state
+  private val _fetchedChapters = MutableStateFlow<List<dev.vivvvek.seeker.Segment>>(emptyList())
+  private val _isFetchingChaptersDb = MutableStateFlow(false)
+  val isFetchingChaptersDb: StateFlow<Boolean> = _isFetchingChaptersDb.asStateFlow()
+  private val _chaptersDbStatus = MutableStateFlow<String?>(null)
+  val chaptersDbStatus: StateFlow<String?> = _chaptersDbStatus.asStateFlow()
+  private var chaptersDbTitle = ""
+  private var hasEmbeddedChapters = false
 
   // Media title for subtitle association (must be declared before init blocks that reference it)
   var currentMediaTitle: String = ""
@@ -327,7 +337,7 @@ class PlayerViewModel(
           ?: persistentListOf()
       }.stateIn(viewModelScope, SharingStarted.Lazily, persistentListOf())
 
-  val chapters: StateFlow<List<dev.vivvvek.seeker.Segment>> =
+  private val embeddedChapters: Flow<List<dev.vivvvek.seeker.Segment>> =
     MPVLib.propNode["chapter-list"]
       .map { node ->
         runCatching {
@@ -338,7 +348,17 @@ class PlayerViewModel(
         }.onFailure { e ->
           Log.e("PlayerViewModel", "Error parsing chapter-list: ${e.message}", e)
         }.getOrElse { persistentListOf() } ?: persistentListOf()
-      }.stateIn(viewModelScope, SharingStarted.Lazily, persistentListOf())
+      }
+
+  val chapters: StateFlow<List<dev.vivvvek.seeker.Segment>> =
+    combine(embeddedChapters, _fetchedChapters) { embedded, fetched ->
+      hasEmbeddedChapters = embedded.isNotEmpty()
+      when {
+        fetched.isNotEmpty() && embedded.isEmpty() -> fetched
+        embedded.isNotEmpty() -> embedded
+        else -> fetched
+      }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, persistentListOf())
 
   // UI state
   private val _controlsShown = MutableStateFlow(false)
@@ -861,7 +881,53 @@ class PlayerViewModel(
 
       // Load intro/recap skip window for the new media
       loadIntroSkip(mediaTitle)
+      loadChaptersDb(mediaTitle, forceRefresh = false)
     }
+  }
+
+  fun loadChaptersDb(
+    mediaTitle: String = currentMediaTitle,
+    forceRefresh: Boolean = false,
+  ) {
+    if (mediaTitle.isBlank()) return
+    if (!forceRefresh && !playerPreferences.autoFetchChaptersDb.get()) return
+    chaptersDbTitle = mediaTitle
+    if (!forceRefresh) {
+      _fetchedChapters.value = emptyList()
+      _chaptersDbStatus.value = null
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      _isFetchingChaptersDb.value = true
+      if (forceRefresh) _chaptersDbStatus.value = null
+      try {
+        val entries = chaptersDbRepository.getChapters(mediaTitle, forceRefresh = forceRefresh)
+        if (chaptersDbTitle == mediaTitle) {
+          val segments = chaptersDbRepository.toSegments(entries)
+          _fetchedChapters.value = segments
+          _chaptersDbStatus.value = if (segments.isNotEmpty()) {
+            "Loaded ${segments.size} chapters from ChaptersDB"
+          } else if (forceRefresh) {
+            "No chapters found on ChaptersDB"
+          } else {
+            null
+          }
+        }
+      } finally {
+        if (chaptersDbTitle == mediaTitle) {
+          _isFetchingChaptersDb.value = false
+        }
+      }
+    }
+  }
+
+  fun seekToChapter(index: Int) {
+    val target = chapters.value.getOrNull(index) ?: return
+    if (hasEmbeddedChapters) {
+      MPVLib.setPropertyInt("chapter", index)
+    } else {
+      seekTo(target.start.toInt())
+    }
+    unpause()
   }
 
   private fun loadIntroSkip(mediaTitle: String) {
