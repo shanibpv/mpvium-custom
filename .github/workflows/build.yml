@@ -61,21 +61,31 @@ jobs:
           path: app/build/outputs/apk/standard/release/*.apk
           if-no-files-found: warn
 
-      - name: Prepare preview release APKs
+      - name: Prepare preview release APK
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           set -e
           mkdir -p preview
-          for abi in universal arm64-v8a; do
-            src="app/build/outputs/apk/standard/release/app-standard-${abi}-release.apk"
-            dest="preview/mpvium-${abi}.apk"
-            if [ -f "$src" ]; then
-              cp "$src" "$dest"
-              sha=$(sha256sum "$dest" | awk '{ print $1 }')
-              varname="apk_${abi//-/_}_sha256"
-              echo "$varname=$sha" >> "$GITHUB_ENV"
+          out_dir="app/build/outputs/apk/standard/release"
+          src=""
+          for candidate in "$out_dir/app-standard-release.apk" "$out_dir/app-standard-universal-release.apk"; do
+            if [ -f "$candidate" ]; then
+              src="$candidate"
+              break
             fi
           done
+          if [ -z "$src" ]; then
+            src=$(find "$out_dir" -maxdepth 1 -name "*.apk" -type f | head -n 1 || true)
+          fi
+          if [ -z "$src" ] || [ ! -f "$src" ]; then
+            echo "No release APK found in $out_dir"
+            ls -la "$out_dir" || true
+            exit 1
+          fi
+          dest="preview/mpvium.apk"
+          cp "$src" "$dest"
+          sha=$(sha256sum "$dest" | awk '{ print $1 }')
+          echo "apk_sha256=$sha" >> "$GITHUB_ENV"
           git tag -f preview "${{ github.sha }}"
           git push origin refs/tags/preview --force
 
@@ -88,14 +98,11 @@ jobs:
           body: |
             Rolling preview build from commit `${{ github.sha }}`.
 
-            ### Checksums
-            | Variant | SHA-256 |
-            | ------- | ------- |
-            | Universal | ${{ env.apk_universal_sha256 }} |
-            | arm64-v8a | ${{ env.apk_arm64_v8a_sha256 }} |
-          files: |
-            preview/mpvium-universal.apk
-            preview/mpvium-arm64-v8a.apk
+            ### Checksum
+            | File | SHA-256 |
+            | ---- | ------- |
+            | `mpvium.apk` | `${{ env.apk_sha256 }}` |
+          files: preview/mpvium.apk
           draft: false
           prerelease: true
         env:
